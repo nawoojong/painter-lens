@@ -8,6 +8,7 @@ import {
   drawSquareGrid,
 } from './gridEngine.js';
 import { attachGestureHandlers } from './gestures.js';
+import { renderExportBlob, saveExportedBlob } from './exporter.js';
 
 const SETTINGS_STORAGE_KEY = 'gridSketchSettings.v1';
 
@@ -43,6 +44,8 @@ const elements = {
   diagonalToggleBtn: document.getElementById('diagonalToggleBtn'),
   labelToggleBtn: document.getElementById('labelToggleBtn'),
   contrastToggleBtn: document.getElementById('contrastToggleBtn'),
+  wakeLockBtn: document.getElementById('wakeLockBtn'),
+  exportBtn: document.getElementById('exportBtn'),
 };
 
 const state = {
@@ -51,6 +54,9 @@ const state = {
   /** 'crop' (구도 편집) | 'view' (그리드 잠금/보기) */
   mode: 'crop',
   uiHidden: false,
+  wakeLockEnabled: true,
+  /** @type {WakeLockSentinel | null} */
+  wakeLockSentinel: null,
   paper: {
     presetId: 'a4',
     orientation: 'portrait',
@@ -220,6 +226,13 @@ function updateUI() {
   elements.labelToggleBtn.classList.toggle('active', state.grid.showLabels);
   elements.contrastToggleBtn.textContent = state.grid.contrastMode === 'dual' ? '이중선' : '반전선';
   elements.contrastToggleBtn.classList.toggle('active', state.grid.contrastMode === 'difference');
+
+  const wakeLockSupported = 'wakeLock' in navigator;
+  elements.wakeLockBtn.disabled = !wakeLockSupported;
+  elements.wakeLockBtn.classList.toggle('active', wakeLockSupported && state.wakeLockEnabled);
+  if (!wakeLockSupported) {
+    elements.wakeLockBtn.textContent = '화면 유지 미지원';
+  }
 }
 
 function renderCanvas() {
@@ -299,6 +312,66 @@ function renderCanvas() {
   });
 }
 
+async function syncWakeLock() {
+  if (!('wakeLock' in navigator)) return;
+
+  const shouldHold = Boolean(state.workingImage) && state.wakeLockEnabled && document.visibilityState === 'visible';
+
+  if (!shouldHold) {
+    if (state.wakeLockSentinel) {
+      try {
+        await state.wakeLockSentinel.release();
+      } catch {
+        // 이미 해제된 경우 무시
+      }
+      state.wakeLockSentinel = null;
+    }
+    return;
+  }
+
+  if (state.wakeLockSentinel) return;
+
+  try {
+    state.wakeLockSentinel = await navigator.wakeLock.request('screen');
+    state.wakeLockSentinel.addEventListener('release', () => {
+      state.wakeLockSentinel = null;
+    });
+  } catch {
+    // 저전력 모드 또는 브라우저 정책으로 거절된 경우 앱 동작 유지
+  }
+}
+
+async function handleExport() {
+  if (!state.workingImage) return;
+  const frame = getCurrentFrame();
+  if (!frame) return;
+
+  clearError();
+  setLoading(true);
+
+  try {
+    const { widthMm, heightMm } = resolvePaperSize(state.paper, state.workingImage);
+    const metrics = computeGridMetrics(widthMm, heightMm, state.grid.nx);
+    const blob = await renderExportBlob({
+      workingImage: state.workingImage,
+      cropTransform: state.cropTransform,
+      viewportFrame: frame,
+      gridOptions: {
+        nx: state.grid.nx,
+        ny: metrics.ny,
+        showDiagonals: state.grid.showDiagonals,
+        showLabels: state.grid.showLabels,
+        contrastMode: state.grid.contrastMode,
+      },
+    });
+    await saveExportedBlob(blob);
+  } catch (err) {
+    showError(err instanceof Error ? err.message : '이미지 저장 중 오류가 발생했습니다.');
+  } finally {
+    setLoading(false);
+  }
+}
+
 async function handleFileSelect(event) {
   const input = event.target;
   const file = input.files?.[0];
@@ -315,6 +388,7 @@ async function handleFileSelect(event) {
     syncCropBounds(true);
     updateUI();
     renderCanvas();
+    syncWakeLock();
   } catch (err) {
     showError(err instanceof Error ? err.message : '이미지를 처리하는 중 오류가 발생했습니다.');
   } finally {
@@ -327,6 +401,7 @@ function handleReset() {
   state.mode = 'crop';
   state.uiHidden = false;
   clearError();
+  syncWakeLock();
   updateUI();
   renderCanvas();
 }
@@ -433,6 +508,28 @@ function init() {
     updateUI();
     renderCanvas();
   });
+
+  elements.wakeLockBtn.addEventListener('click', () => {
+    state.wakeLockEnabled = !state.wakeLockEnabled;
+    updateUI();
+    syncWakeLock();
+  });
+
+  elements.exportBtn.addEventListener('click', handleExport);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      syncWakeLock();
+    }
+  });
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {
+        // 로컬 file:// 등 미지원 환경 무시
+      });
+    });
+  }
 
   attachGestureHandlers(elements.viewport, {
     isEnabled: () => Boolean(state.workingImage) && state.mode === 'crop',

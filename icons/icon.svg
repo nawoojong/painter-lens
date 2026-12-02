@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#121214"/>
+  <rect x="72" y="72" width="368" height="368" rx="28" fill="#1c1c21" stroke="#3b82f6" stroke-width="18"/>
+  <!-- 3x3 square grid -->
+  <line x1="194.67" y1="72" x2="194.67" y2="440" stroke="#f4f4f6" stroke-width="10" stroke-opacity="0.9"/>
+  <line x1="317.33" y1="72" x2="317.33" y2="440" stroke="#f4f4f6" stroke-width="10" stroke-opacity="0.9"/>
+  <line x1="72" y1="194.67" x2="440" y2="194.67" stroke="#f4f4f6" stroke-width="10" stroke-opacity="0.9"/>
+  <line x1="72" y1="317.33" x2="440" y2="317.33" stroke="#f4f4f6" stroke-width="10" stroke-opacity="0.9"/>
+  <!-- 45 deg diagonal accent -->
+  <line x1="72" y1="72" x2="440" y2="440" stroke="#60a5fa" stroke-width="8" stroke-opacity="0.65"/>
+</svg>

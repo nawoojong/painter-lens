@@ -7,6 +7,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Grid Sketch — 풍경화 정사각형 그리드</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -81,9 +85,11 @@
           <button id="diagonalToggleBtn" type="button" class="chip-btn">대각선 ×</button>
           <button id="labelToggleBtn" type="button" class="chip-btn active">좌표 A1</button>
           <button id="contrastToggleBtn" type="button" class="chip-btn active">반전선</button>
+          <button id="wakeLockBtn" type="button" class="chip-btn" title="작업 중 화면 꺼짐 방지">화면 유지</button>
 
           <div class="spacer"></div>
 
+          <button id="exportBtn" type="button" class="chip-btn active" title="그리드 이미지 저장">저장</button>
           <label class="chip-btn chip-file" title="새 사진 촬영">
             <span>촬영</span>
             <input id="cameraInputCompact" type="file" accept="image/*" capture="environment" hidden />
