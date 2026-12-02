@@ -18,12 +18,15 @@
       </div>
       <div class="header-actions">
         <button id="modeToggleBtn" type="button" class="btn btn-mode hidden">구도 편집 중</button>
+        <button id="hideUiBtn" type="button" class="btn btn-ghost hidden" title="툴바 숨기기">UI 숨김</button>
         <button id="resetBtn" type="button" class="btn btn-ghost" disabled>초기화</button>
       </div>
     </header>
 
     <main id="viewport" class="canvas-viewport" aria-label="스케치 캔버스 영역">
       <canvas id="mainCanvas" class="main-canvas"></canvas>
+
+      <button id="showUiBtn" type="button" class="floating-ui-btn hidden" aria-label="UI 다시 보이기">UI 보기</button>
 
       <div id="emptyState" class="empty-state">
         <p class="empty-title">풍경 사진을 불러오세요</p>
@@ -69,15 +72,15 @@
 
         <div class="control-row">
           <button id="nxDecBtn" type="button" class="btn btn-secondary btn-stepper" aria-label="가로 칸 수 감소">−</button>
-          <input id="nxSlider" type="range" min="2" max="30" value="10" class="range-slider" aria-label="가로 칸 수" />
+          <input id="nxSlider" type="range" min="2" max="20" value="4" class="range-slider" aria-label="가로 칸 수" />
           <button id="nxIncBtn" type="button" class="btn btn-secondary btn-stepper" aria-label="가로 칸 수 증가">+</button>
-          <span id="gridReadout" class="grid-readout">10칸 · 21.0mm</span>
+          <span id="gridReadout" class="grid-readout">4칸 · 52.5mm</span>
         </div>
 
         <div class="control-row control-row-toggles">
-          <button id="diagonalToggleBtn" type="button" class="chip-btn active">대각선 ×</button>
+          <button id="diagonalToggleBtn" type="button" class="chip-btn">대각선 ×</button>
           <button id="labelToggleBtn" type="button" class="chip-btn active">좌표 A1</button>
-          <button id="contrastToggleBtn" type="button" class="chip-btn">이중선</button>
+          <button id="contrastToggleBtn" type="button" class="chip-btn active">반전선</button>
 
           <div class="spacer"></div>
 

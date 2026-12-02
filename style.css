@@ -365,3 +365,35 @@ body {
   border-radius: var(--radius-sm);
   font-size: 0.78rem;
 }
+
+.floating-ui-btn {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top));
+  right: calc(10px + env(safe-area-inset-right));
+  z-index: 20;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background-color: rgba(28, 28, 33, 0.78);
+  backdrop-filter: blur(6px);
+  color: var(--text-primary);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-height: 500px) {
+  .top-bar {
+    padding-top: calc(4px + env(safe-area-inset-top));
+    padding-bottom: 4px;
+  }
+  .bottom-bar {
+    padding-top: 6px;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+  }
+  .controls-panel {
+    gap: 5px;
+  }
+}

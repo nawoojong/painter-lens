@@ -9,7 +9,11 @@ import {
 } from './gridEngine.js';
 import { attachGestureHandlers } from './gestures.js';
 
+const SETTINGS_STORAGE_KEY = 'gridSketchSettings.v1';
+
 const elements = {
+  topBar: document.querySelector('.top-bar'),
+  bottomBar: document.querySelector('.bottom-bar'),
   viewport: document.getElementById('viewport'),
   mainCanvas: document.getElementById('mainCanvas'),
   emptyState: document.getElementById('emptyState'),
@@ -17,6 +21,8 @@ const elements = {
   errorBanner: document.getElementById('errorBanner'),
   resolutionBadge: document.getElementById('resolutionBadge'),
   modeToggleBtn: document.getElementById('modeToggleBtn'),
+  hideUiBtn: document.getElementById('hideUiBtn'),
+  showUiBtn: document.getElementById('showUiBtn'),
   resetBtn: document.getElementById('resetBtn'),
   initialInputGroup: document.getElementById('initialInputGroup'),
   controlsPanel: document.getElementById('controlsPanel'),
@@ -44,6 +50,7 @@ const state = {
   workingImage: null,
   /** 'crop' (구도 편집) | 'view' (그리드 잠금/보기) */
   mode: 'crop',
+  uiHidden: false,
   paper: {
     presetId: 'a4',
     orientation: 'portrait',
@@ -52,10 +59,10 @@ const state = {
     customHeightMm: 200,
   },
   grid: {
-    nx: 10,
-    showDiagonals: true,
+    nx: 4,
+    showDiagonals: false,
     showLabels: true,
-    contrastMode: 'dual',
+    contrastMode: 'difference',
   },
   cropTransform: {
     scale: 1,
@@ -64,6 +71,63 @@ const state = {
   },
   viewportSize: { width: 0, height: 0 },
 };
+
+function loadSavedSettings() {
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+
+    if (saved.paper && typeof saved.paper === 'object') {
+      if (PAPER_PRESETS.some((p) => p.id === saved.paper.presetId)) {
+        state.paper.presetId = saved.paper.presetId;
+      }
+      if (saved.paper.orientation === 'portrait' || saved.paper.orientation === 'landscape') {
+        state.paper.orientation = saved.paper.orientation;
+      }
+      if (saved.paper.fitMode === 'contain' || saved.paper.fitMode === 'cover') {
+        state.paper.fitMode = saved.paper.fitMode;
+      }
+      if (Number.isFinite(Number(saved.paper.customWidthMm))) {
+        state.paper.customWidthMm = Math.max(10, Number(saved.paper.customWidthMm));
+      }
+      if (Number.isFinite(Number(saved.paper.customHeightMm))) {
+        state.paper.customHeightMm = Math.max(10, Number(saved.paper.customHeightMm));
+      }
+    }
+
+    if (saved.grid && typeof saved.grid === 'object') {
+      if (Number.isFinite(Number(saved.grid.nx))) {
+        state.grid.nx = Math.min(20, Math.max(2, Math.round(Number(saved.grid.nx))));
+      }
+      if (typeof saved.grid.showDiagonals === 'boolean') {
+        state.grid.showDiagonals = saved.grid.showDiagonals;
+      }
+      if (typeof saved.grid.showLabels === 'boolean') {
+        state.grid.showLabels = saved.grid.showLabels;
+      }
+      if (saved.grid.contrastMode === 'dual' || saved.grid.contrastMode === 'difference') {
+        state.grid.contrastMode = saved.grid.contrastMode;
+      }
+    }
+  } catch {
+    // 시크릿 모드 등 localStorage 접근 제한 환경 무시
+  }
+}
+
+function saveSettings() {
+  try {
+    window.localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        paper: state.paper,
+        grid: state.grid,
+      })
+    );
+  } catch {
+    // 저장 실패 시 무시
+  }
+}
 
 function setLoading(isLoading) {
   elements.loadingOverlay.classList.toggle('hidden', !isLoading);
@@ -111,10 +175,16 @@ function syncCropBounds(resetToFit = false) {
 
 function updateUI() {
   const hasImage = Boolean(state.workingImage);
+  const hideBars = hasImage && state.uiHidden;
+  elements.topBar.classList.toggle('hidden', hideBars);
+  elements.bottomBar.classList.toggle('hidden', hideBars);
+  elements.showUiBtn.classList.toggle('hidden', !hideBars);
+
   elements.emptyState.classList.toggle('hidden', hasImage);
   elements.initialInputGroup.classList.toggle('hidden', hasImage);
   elements.controlsPanel.classList.toggle('hidden', !hasImage);
   elements.modeToggleBtn.classList.toggle('hidden', !hasImage);
+  elements.hideUiBtn.classList.toggle('hidden', !hasImage);
   elements.resetBtn.disabled = !hasImage;
 
   const isCropMode = state.mode === 'crop';
@@ -140,6 +210,8 @@ function updateUI() {
   elements.fitModeBtn.disabled = isOriginal;
 
   elements.customSizeGroup.classList.toggle('hidden', state.paper.presetId !== 'custom');
+  elements.customWidthInput.value = String(state.paper.customWidthMm);
+  elements.customHeightInput.value = String(state.paper.customHeightMm);
 
   elements.nxSlider.value = String(state.grid.nx);
   elements.gridReadout.textContent = `${state.grid.nx}×${metrics.ny.toFixed(2)} · ${metrics.cellMm.toFixed(1)}mm`;
@@ -253,6 +325,7 @@ async function handleFileSelect(event) {
 function handleReset() {
   state.workingImage = null;
   state.mode = 'crop';
+  state.uiHidden = false;
   clearError();
   updateUI();
   renderCanvas();
@@ -269,19 +342,31 @@ function populatePaperPresets() {
 }
 
 function setNx(nextNx) {
-  state.grid.nx = Math.min(30, Math.max(2, nextNx));
+  state.grid.nx = Math.min(20, Math.max(2, nextNx));
+  saveSettings();
   updateUI();
   renderCanvas();
 }
 
 function init() {
   populatePaperPresets();
+  loadSavedSettings();
 
   elements.cameraInput.addEventListener('change', handleFileSelect);
   elements.galleryInput.addEventListener('change', handleFileSelect);
   elements.cameraInputCompact.addEventListener('change', handleFileSelect);
   elements.galleryInputCompact.addEventListener('change', handleFileSelect);
   elements.resetBtn.addEventListener('click', handleReset);
+
+  elements.hideUiBtn.addEventListener('click', () => {
+    state.uiHidden = true;
+    updateUI();
+  });
+
+  elements.showUiBtn.addEventListener('click', () => {
+    state.uiHidden = false;
+    updateUI();
+  });
 
   elements.modeToggleBtn.addEventListener('click', () => {
     state.mode = state.mode === 'crop' ? 'view' : 'crop';
@@ -292,6 +377,7 @@ function init() {
   elements.paperPresetSelect.addEventListener('change', (e) => {
     state.paper.presetId = e.target.value;
     syncCropBounds(true);
+    saveSettings();
     updateUI();
     renderCanvas();
   });
@@ -299,6 +385,7 @@ function init() {
   elements.orientationBtn.addEventListener('click', () => {
     state.paper.orientation = state.paper.orientation === 'portrait' ? 'landscape' : 'portrait';
     syncCropBounds(true);
+    saveSettings();
     updateUI();
     renderCanvas();
   });
@@ -306,6 +393,7 @@ function init() {
   elements.fitModeBtn.addEventListener('click', () => {
     state.paper.fitMode = state.paper.fitMode === 'contain' ? 'cover' : 'contain';
     syncCropBounds(true);
+    saveSettings();
     updateUI();
     renderCanvas();
   });
@@ -314,6 +402,7 @@ function init() {
     state.paper.customWidthMm = Math.max(10, Number(elements.customWidthInput.value) || 300);
     state.paper.customHeightMm = Math.max(10, Number(elements.customHeightInput.value) || 200);
     syncCropBounds(false);
+    saveSettings();
     updateUI();
     renderCanvas();
   };
@@ -326,18 +415,21 @@ function init() {
 
   elements.diagonalToggleBtn.addEventListener('click', () => {
     state.grid.showDiagonals = !state.grid.showDiagonals;
+    saveSettings();
     updateUI();
     renderCanvas();
   });
 
   elements.labelToggleBtn.addEventListener('click', () => {
     state.grid.showLabels = !state.grid.showLabels;
+    saveSettings();
     updateUI();
     renderCanvas();
   });
 
   elements.contrastToggleBtn.addEventListener('click', () => {
     state.grid.contrastMode = state.grid.contrastMode === 'dual' ? 'difference' : 'dual';
+    saveSettings();
     updateUI();
     renderCanvas();
   });

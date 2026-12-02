@@ -71,7 +71,7 @@ export function resolvePaperSize(paper, imageSize = null) {
  * @returns {{ cellMm: number, ny: number, fullRows: number, remainderRatio: number }}
  */
 export function computeGridMetrics(widthMm, heightMm, nx) {
-  const safeNx = Math.min(30, Math.max(2, Math.round(nx)));
+  const safeNx = Math.min(20, Math.max(2, Math.round(nx)));
   const cellMm = widthMm / safeNx;
   const ny = heightMm / cellMm;
   const fullRows = Math.floor(ny + 1e-9);

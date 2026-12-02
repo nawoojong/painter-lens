@@ -27,6 +27,9 @@ export function attachGestureHandlers(target, callbacks) {
 
   target.addEventListener('pointerdown', (e) => {
     if (!callbacks.isEnabled()) return;
+    if (e.target instanceof Element && e.target.closest('button, input, select, label, a')) {
+      return;
+    }
     target.setPointerCapture?.(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
