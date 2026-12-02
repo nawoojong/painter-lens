@@ -1,4 +1,13 @@
 import { loadOptimizedImage } from './imagePipeline.js';
+import {
+  PAPER_PRESETS,
+  resolvePaperSize,
+  computeGridMetrics,
+  computeCropFrameRect,
+  clampCropTransform,
+  drawSquareGrid,
+} from './gridEngine.js';
+import { attachGestureHandlers } from './gestures.js';
 
 const elements = {
   viewport: document.getElementById('viewport'),
@@ -7,14 +16,53 @@ const elements = {
   loadingOverlay: document.getElementById('loadingOverlay'),
   errorBanner: document.getElementById('errorBanner'),
   resolutionBadge: document.getElementById('resolutionBadge'),
+  modeToggleBtn: document.getElementById('modeToggleBtn'),
   resetBtn: document.getElementById('resetBtn'),
+  initialInputGroup: document.getElementById('initialInputGroup'),
+  controlsPanel: document.getElementById('controlsPanel'),
   cameraInput: document.getElementById('cameraInput'),
   galleryInput: document.getElementById('galleryInput'),
+  cameraInputCompact: document.getElementById('cameraInputCompact'),
+  galleryInputCompact: document.getElementById('galleryInputCompact'),
+  paperPresetSelect: document.getElementById('paperPresetSelect'),
+  orientationBtn: document.getElementById('orientationBtn'),
+  fitModeBtn: document.getElementById('fitModeBtn'),
+  customSizeGroup: document.getElementById('customSizeGroup'),
+  customWidthInput: document.getElementById('customWidthInput'),
+  customHeightInput: document.getElementById('customHeightInput'),
+  nxDecBtn: document.getElementById('nxDecBtn'),
+  nxSlider: document.getElementById('nxSlider'),
+  nxIncBtn: document.getElementById('nxIncBtn'),
+  gridReadout: document.getElementById('gridReadout'),
+  diagonalToggleBtn: document.getElementById('diagonalToggleBtn'),
+  labelToggleBtn: document.getElementById('labelToggleBtn'),
+  contrastToggleBtn: document.getElementById('contrastToggleBtn'),
 };
 
 const state = {
   /** @type {{ canvas: HTMLCanvasElement, width: number, height: number, originalWidth: number, originalHeight: number } | null} */
   workingImage: null,
+  /** 'crop' (구도 편집) | 'view' (그리드 잠금/보기) */
+  mode: 'crop',
+  paper: {
+    presetId: 'a4',
+    orientation: 'portrait',
+    fitMode: 'contain',
+    customWidthMm: 300,
+    customHeightMm: 200,
+  },
+  grid: {
+    nx: 10,
+    showDiagonals: true,
+    showLabels: true,
+    contrastMode: 'dual',
+  },
+  cropTransform: {
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+  },
+  viewportSize: { width: 0, height: 0 },
 };
 
 function setLoading(isLoading) {
@@ -31,27 +79,83 @@ function clearError() {
   elements.errorBanner.classList.add('hidden');
 }
 
+function getCurrentFrame() {
+  const { width, height } = state.viewportSize;
+  if (width <= 0 || height <= 0) return null;
+  const { widthMm, heightMm } = resolvePaperSize(state.paper, state.workingImage);
+  return computeCropFrameRect(width, height, widthMm / heightMm, 26);
+}
+
+function syncCropBounds(resetToFit = false) {
+  if (!state.workingImage) return;
+  const frame = getCurrentFrame();
+  if (!frame) return;
+
+  const activeFitMode = state.paper.presetId === 'original' ? 'contain' : state.paper.fitMode;
+
+  if (resetToFit) {
+    const targetScale =
+      activeFitMode === 'contain'
+        ? Math.min(frame.width / state.workingImage.width, frame.height / state.workingImage.height)
+        : Math.max(frame.width / state.workingImage.width, frame.height / state.workingImage.height);
+    state.cropTransform = { scale: targetScale, offsetX: 0, offsetY: 0 };
+  } else {
+    state.cropTransform = clampCropTransform(
+      state.cropTransform,
+      state.workingImage,
+      frame,
+      activeFitMode
+    );
+  }
+}
+
 function updateUI() {
   const hasImage = Boolean(state.workingImage);
   elements.emptyState.classList.toggle('hidden', hasImage);
+  elements.initialInputGroup.classList.toggle('hidden', hasImage);
+  elements.controlsPanel.classList.toggle('hidden', !hasImage);
+  elements.modeToggleBtn.classList.toggle('hidden', !hasImage);
   elements.resetBtn.disabled = !hasImage;
+
+  const isCropMode = state.mode === 'crop';
+  elements.modeToggleBtn.textContent = isCropMode ? '구도 편집 중' : '구도 잠금됨';
+  elements.modeToggleBtn.classList.toggle('locked', !isCropMode);
 
   if (!hasImage) {
     elements.resolutionBadge.textContent = '사진 없음';
-    return;
+  } else {
+    const { width, height } = state.workingImage;
+    elements.resolutionBadge.textContent = `${width}×${height}`;
   }
 
-  const { width, height, originalWidth, originalHeight } = state.workingImage;
-  const wasResized = width !== originalWidth || height !== originalHeight;
-  elements.resolutionBadge.textContent = wasResized
-    ? `${width} × ${height} (원본 ${originalWidth} × ${originalHeight})`
-    : `${width} × ${height}`;
+  const { widthMm, heightMm } = resolvePaperSize(state.paper, state.workingImage);
+  const metrics = computeGridMetrics(widthMm, heightMm, state.grid.nx);
+  const isOriginal = state.paper.presetId === 'original';
+
+  elements.paperPresetSelect.value = state.paper.presetId;
+  elements.orientationBtn.textContent = state.paper.orientation === 'portrait' ? '세로' : '가로';
+  elements.orientationBtn.disabled = isOriginal;
+
+  elements.fitModeBtn.textContent = state.paper.fitMode === 'contain' ? '전체 맞춤' : '채우기';
+  elements.fitModeBtn.disabled = isOriginal;
+
+  elements.customSizeGroup.classList.toggle('hidden', state.paper.presetId !== 'custom');
+
+  elements.nxSlider.value = String(state.grid.nx);
+  elements.gridReadout.textContent = `${state.grid.nx}×${metrics.ny.toFixed(2)} · ${metrics.cellMm.toFixed(1)}mm`;
+
+  elements.diagonalToggleBtn.classList.toggle('active', state.grid.showDiagonals);
+  elements.labelToggleBtn.classList.toggle('active', state.grid.showLabels);
+  elements.contrastToggleBtn.textContent = state.grid.contrastMode === 'dual' ? '이중선' : '반전선';
+  elements.contrastToggleBtn.classList.toggle('active', state.grid.contrastMode === 'difference');
 }
 
 function renderCanvas() {
   const { viewport, mainCanvas } = elements;
   const rect = viewport.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return;
+
+  state.viewportSize = { width: rect.width, height: rect.height };
 
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const pixelWidth = Math.round(rect.width * dpr);
@@ -70,26 +174,62 @@ function renderCanvas() {
 
   if (!state.workingImage) return;
 
-  const { canvas: buffer, width: imgW, height: imgH } = state.workingImage;
-  const padding = 16;
-  const availW = Math.max(1, rect.width - padding * 2);
-  const availH = Math.max(1, rect.height - padding * 2);
+  syncCropBounds(false);
+  const frame = getCurrentFrame();
+  if (!frame) return;
 
-  const scale = Math.min(availW / imgW, availH / imgH);
+  const { canvas: buffer, width: imgW, height: imgH } = state.workingImage;
+  const { scale, offsetX, offsetY } = state.cropTransform;
   const drawW = imgW * scale;
   const drawH = imgH * scale;
-  const drawX = (rect.width - drawW) / 2;
-  const drawY = (rect.height - drawH) / 2;
+  const centerX = frame.x + frame.width / 2 + offsetX;
+  const centerY = frame.y + frame.height / 2 + offsetY;
+  const drawX = centerX - drawW / 2;
+  const drawY = centerY - drawH / 2;
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(buffer, drawX, drawY, drawW, drawH);
+
+  if (state.mode === 'crop') {
+    // 구도 편집 모드: 여백 구분용 프레임 배경 + 전체 이미지 + 프레임 바깥 어두운 마스킹
+    ctx.fillStyle = '#18181f';
+    ctx.fillRect(frame.x, frame.y, frame.width, frame.height);
+    ctx.drawImage(buffer, drawX, drawY, drawW, drawH);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
+    ctx.beginPath();
+    ctx.rect(0, 0, rect.width, rect.height);
+    ctx.rect(frame.x, frame.y, frame.width, frame.height);
+    ctx.fill('evenodd');
+    ctx.restore();
+  } else {
+    // 구도 잠금(보기) 모드: 크롭 영역 내부만 깔끔하게 렌더링
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(frame.x, frame.y, frame.width, frame.height);
+    ctx.clip();
+    ctx.fillStyle = '#18181f';
+    ctx.fillRect(frame.x, frame.y, frame.width, frame.height);
+    ctx.drawImage(buffer, drawX, drawY, drawW, drawH);
+    ctx.restore();
+  }
+
+  const { widthMm, heightMm } = resolvePaperSize(state.paper, state.workingImage);
+  const metrics = computeGridMetrics(widthMm, heightMm, state.grid.nx);
+
+  drawSquareGrid(ctx, frame, {
+    nx: state.grid.nx,
+    ny: metrics.ny,
+    showDiagonals: state.grid.showDiagonals,
+    showLabels: state.grid.showLabels,
+    contrastMode: state.grid.contrastMode,
+  });
 }
 
 async function handleFileSelect(event) {
   const input = event.target;
   const file = input.files?.[0];
-  // 동일 파일 재선택이 가능하도록 즉시 초기화
   input.value = '';
 
   if (!file) return;
@@ -99,6 +239,8 @@ async function handleFileSelect(event) {
 
   try {
     state.workingImage = await loadOptimizedImage(file);
+    state.mode = 'crop';
+    syncCropBounds(true);
     updateUI();
     renderCanvas();
   } catch (err) {
@@ -110,17 +252,154 @@ async function handleFileSelect(event) {
 
 function handleReset() {
   state.workingImage = null;
+  state.mode = 'crop';
   clearError();
   updateUI();
   renderCanvas();
 }
 
+function populatePaperPresets() {
+  elements.paperPresetSelect.innerHTML = '';
+  for (const preset of PAPER_PRESETS) {
+    const option = document.createElement('option');
+    option.value = preset.id;
+    option.textContent = preset.label;
+    elements.paperPresetSelect.appendChild(option);
+  }
+}
+
+function setNx(nextNx) {
+  state.grid.nx = Math.min(30, Math.max(2, nextNx));
+  updateUI();
+  renderCanvas();
+}
+
 function init() {
+  populatePaperPresets();
+
   elements.cameraInput.addEventListener('change', handleFileSelect);
   elements.galleryInput.addEventListener('change', handleFileSelect);
+  elements.cameraInputCompact.addEventListener('change', handleFileSelect);
+  elements.galleryInputCompact.addEventListener('change', handleFileSelect);
   elements.resetBtn.addEventListener('click', handleReset);
 
+  elements.modeToggleBtn.addEventListener('click', () => {
+    state.mode = state.mode === 'crop' ? 'view' : 'crop';
+    updateUI();
+    renderCanvas();
+  });
+
+  elements.paperPresetSelect.addEventListener('change', (e) => {
+    state.paper.presetId = e.target.value;
+    syncCropBounds(true);
+    updateUI();
+    renderCanvas();
+  });
+
+  elements.orientationBtn.addEventListener('click', () => {
+    state.paper.orientation = state.paper.orientation === 'portrait' ? 'landscape' : 'portrait';
+    syncCropBounds(true);
+    updateUI();
+    renderCanvas();
+  });
+
+  elements.fitModeBtn.addEventListener('click', () => {
+    state.paper.fitMode = state.paper.fitMode === 'contain' ? 'cover' : 'contain';
+    syncCropBounds(true);
+    updateUI();
+    renderCanvas();
+  });
+
+  const handleCustomSizeChange = () => {
+    state.paper.customWidthMm = Math.max(10, Number(elements.customWidthInput.value) || 300);
+    state.paper.customHeightMm = Math.max(10, Number(elements.customHeightInput.value) || 200);
+    syncCropBounds(false);
+    updateUI();
+    renderCanvas();
+  };
+  elements.customWidthInput.addEventListener('change', handleCustomSizeChange);
+  elements.customHeightInput.addEventListener('change', handleCustomSizeChange);
+
+  elements.nxDecBtn.addEventListener('click', () => setNx(state.grid.nx - 1));
+  elements.nxIncBtn.addEventListener('click', () => setNx(state.grid.nx + 1));
+  elements.nxSlider.addEventListener('input', (e) => setNx(Number(e.target.value)));
+
+  elements.diagonalToggleBtn.addEventListener('click', () => {
+    state.grid.showDiagonals = !state.grid.showDiagonals;
+    updateUI();
+    renderCanvas();
+  });
+
+  elements.labelToggleBtn.addEventListener('click', () => {
+    state.grid.showLabels = !state.grid.showLabels;
+    updateUI();
+    renderCanvas();
+  });
+
+  elements.contrastToggleBtn.addEventListener('click', () => {
+    state.grid.contrastMode = state.grid.contrastMode === 'dual' ? 'difference' : 'dual';
+    updateUI();
+    renderCanvas();
+  });
+
+  attachGestureHandlers(elements.viewport, {
+    isEnabled: () => Boolean(state.workingImage) && state.mode === 'crop',
+    onPan: (dx, dy) => {
+      const frame = getCurrentFrame();
+      if (!frame || !state.workingImage) return;
+      const activeFitMode = state.paper.presetId === 'original' ? 'contain' : state.paper.fitMode;
+      state.cropTransform = clampCropTransform(
+        {
+          ...state.cropTransform,
+          offsetX: state.cropTransform.offsetX + dx,
+          offsetY: state.cropTransform.offsetY + dy,
+        },
+        state.workingImage,
+        frame,
+        activeFitMode
+      );
+      renderCanvas();
+    },
+    onZoom: (factor, clientX, clientY, panDx = 0, panDy = 0) => {
+      const frame = getCurrentFrame();
+      if (!frame || !state.workingImage) return;
+      const activeFitMode = state.paper.presetId === 'original' ? 'contain' : state.paper.fitMode;
+
+      const rect = elements.viewport.getBoundingClientRect();
+      const pointerX = clientX - rect.left;
+      const pointerY = clientY - rect.top;
+      const frameCenterX = frame.x + frame.width / 2;
+      const frameCenterY = frame.y + frame.height / 2;
+
+      const prevScale = state.cropTransform.scale;
+      const clampedNext = clampCropTransform(
+        { ...state.cropTransform, scale: prevScale * factor },
+        state.workingImage,
+        frame,
+        activeFitMode
+      );
+      const actualFactor = clampedNext.scale / prevScale;
+
+      const relX = pointerX - (frameCenterX + state.cropTransform.offsetX);
+      const relY = pointerY - (frameCenterY + state.cropTransform.offsetY);
+
+      state.cropTransform = clampCropTransform(
+        {
+          scale: clampedNext.scale,
+          offsetX: state.cropTransform.offsetX - relX * (actualFactor - 1) + panDx,
+          offsetY: state.cropTransform.offsetY - relY * (actualFactor - 1) + panDy,
+        },
+        state.workingImage,
+        frame,
+        activeFitMode
+      );
+      renderCanvas();
+    },
+  });
+
   const resizeObserver = new ResizeObserver(() => {
+    const rect = elements.viewport.getBoundingClientRect();
+    state.viewportSize = { width: rect.width, height: rect.height };
     renderCanvas();
   });
   resizeObserver.observe(elements.viewport);
