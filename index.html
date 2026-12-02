@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#121214" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Grid Sketch — 풍경화 정사각형 그리드</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-title">Grid Sketch</span>
+        <span id="resolutionBadge" class="status-badge" aria-live="polite">사진 없음</span>
+      </div>
+      <div class="header-actions">
+        <button id="resetBtn" type="button" class="btn btn-ghost" disabled>초기화</button>
+      </div>
+    </header>
+
+    <main id="viewport" class="canvas-viewport" aria-label="스케치 캔버스 영역">
+      <canvas id="mainCanvas" class="main-canvas"></canvas>
+
+      <div id="emptyState" class="empty-state">
+        <p class="empty-title">풍경 사진을 불러오세요</p>
+        <p class="empty-desc">
+          고화소 사진은 메모리 보호를 위해 긴 변 최대 2048px로 자동 최적화됩니다.
+        </p>
+      </div>
+
+      <div id="loadingOverlay" class="loading-overlay hidden" role="status" aria-live="assertive">
+        <div class="spinner" aria-hidden="true"></div>
+        <span>이미지 최적화 중...</span>
+      </div>
+
+      <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+    </main>
+
+    <footer class="bottom-bar">
+      <div class="input-group">
+        <label class="btn btn-primary file-trigger">
+          <span>사진 찍기</span>
+          <input
+            id="cameraInput"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+          />
+        </label>
+        <label class="btn btn-secondary file-trigger">
+          <span>보관함에서 선택</span>
+          <input
+            id="galleryInput"
+            type="file"
+            accept="image/*"
+            hidden
+          />
+        </label>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
