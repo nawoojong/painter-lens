@@ -1,4 +1,4 @@
-const CACHE_NAME = 'grid-sketch-v1';
+const CACHE_NAME = 'grid-sketch-v2';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -14,6 +14,7 @@ const APP_SHELL_ASSETS = [
   './js/imagePipeline.js',
   './js/gridEngine.js',
   './js/gestures.js',
+  './js/filters.js',
   './js/exporter.js',
 ];
 

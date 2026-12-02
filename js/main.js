@@ -8,6 +8,7 @@ import {
   drawSquareGrid,
 } from './gridEngine.js';
 import { attachGestureHandlers } from './gestures.js';
+import { buildFilteredCanvas } from './filters.js';
 import { renderExportBlob, saveExportedBlob } from './exporter.js';
 
 const SETTINGS_STORAGE_KEY = 'gridSketchSettings.v1';
@@ -21,6 +22,7 @@ const elements = {
   loadingOverlay: document.getElementById('loadingOverlay'),
   errorBanner: document.getElementById('errorBanner'),
   resolutionBadge: document.getElementById('resolutionBadge'),
+  zoomResetBtn: document.getElementById('zoomResetBtn'),
   modeToggleBtn: document.getElementById('modeToggleBtn'),
   hideUiBtn: document.getElementById('hideUiBtn'),
   showUiBtn: document.getElementById('showUiBtn'),
@@ -44,6 +46,8 @@ const elements = {
   diagonalToggleBtn: document.getElementById('diagonalToggleBtn'),
   labelToggleBtn: document.getElementById('labelToggleBtn'),
   contrastToggleBtn: document.getElementById('contrastToggleBtn'),
+  grayscaleBtn: document.getElementById('grayscaleBtn'),
+  posterizeBtn: document.getElementById('posterizeBtn'),
   wakeLockBtn: document.getElementById('wakeLockBtn'),
   exportBtn: document.getElementById('exportBtn'),
 };
@@ -51,6 +55,8 @@ const elements = {
 const state = {
   /** @type {{ canvas: HTMLCanvasElement, width: number, height: number, originalWidth: number, originalHeight: number } | null} */
   workingImage: null,
+  /** @type {HTMLCanvasElement | null} */
+  filteredCanvas: null,
   /** 'crop' (구도 편집) | 'view' (그리드 잠금/보기) */
   mode: 'crop',
   uiHidden: false,
@@ -70,7 +76,16 @@ const state = {
     showLabels: true,
     contrastMode: 'difference',
   },
+  filter: {
+    mode: 'none', // 'none' | 'grayscale' | 'posterize'
+    levels: 4,    // 3 | 4 | 5
+  },
   cropTransform: {
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+  },
+  viewTransform: {
     scale: 1,
     offsetX: 0,
     offsetY: 0,
@@ -116,6 +131,15 @@ function loadSavedSettings() {
         state.grid.contrastMode = saved.grid.contrastMode;
       }
     }
+
+    if (saved.filter && typeof saved.filter === 'object') {
+      if (['none', 'grayscale', 'posterize'].includes(saved.filter.mode)) {
+        state.filter.mode = saved.filter.mode;
+      }
+      if ([3, 4, 5].includes(Number(saved.filter.levels))) {
+        state.filter.levels = Number(saved.filter.levels);
+      }
+    }
   } catch {
     // 시크릿 모드 등 localStorage 접근 제한 환경 무시
   }
@@ -128,11 +152,38 @@ function saveSettings() {
       JSON.stringify({
         paper: state.paper,
         grid: state.grid,
+        filter: state.filter,
       })
     );
   } catch {
     // 저장 실패 시 무시
   }
+}
+
+function rebuildFilteredBuffer() {
+  if (!state.workingImage) {
+    state.filteredCanvas = null;
+    return;
+  }
+  state.filteredCanvas = buildFilteredCanvas(state.workingImage.canvas, {
+    mode: state.filter.mode,
+    levels: state.filter.levels,
+    autoContrast: true,
+  });
+}
+
+function clampViewTransform(transform, frame) {
+  const scale = Math.min(5, Math.max(1, transform.scale));
+  if (scale <= 1.001) {
+    return { scale: 1, offsetX: 0, offsetY: 0 };
+  }
+  const maxOffsetX = (frame.width * (scale - 1)) / 2 + 40;
+  const maxOffsetY = (frame.height * (scale - 1)) / 2 + 40;
+  return {
+    scale,
+    offsetX: Math.min(maxOffsetX, Math.max(-maxOffsetX, transform.offsetX)),
+    offsetY: Math.min(maxOffsetY, Math.max(-maxOffsetY, transform.offsetY)),
+  };
 }
 
 function setLoading(isLoading) {
@@ -196,6 +247,11 @@ function updateUI() {
   const isCropMode = state.mode === 'crop';
   elements.modeToggleBtn.textContent = isCropMode ? '구도 편집 중' : '구도 잠금됨';
   elements.modeToggleBtn.classList.toggle('locked', !isCropMode);
+  elements.zoomResetBtn.classList.toggle(
+    'hidden',
+    !hasImage || isCropMode || state.viewTransform.scale <= 1.01
+  );
+  elements.zoomResetBtn.textContent = `${state.viewTransform.scale.toFixed(1)}x`;
 
   if (!hasImage) {
     elements.resolutionBadge.textContent = '사진 없음';
@@ -226,6 +282,11 @@ function updateUI() {
   elements.labelToggleBtn.classList.toggle('active', state.grid.showLabels);
   elements.contrastToggleBtn.textContent = state.grid.contrastMode === 'dual' ? '이중선' : '반전선';
   elements.contrastToggleBtn.classList.toggle('active', state.grid.contrastMode === 'difference');
+
+  elements.grayscaleBtn.classList.toggle('active', state.filter.mode === 'grayscale');
+  const isPosterize = state.filter.mode === 'posterize';
+  elements.posterizeBtn.classList.toggle('active', isPosterize);
+  elements.posterizeBtn.textContent = isPosterize ? `명도 ${state.filter.levels}단` : '명도';
 
   const wakeLockSupported = 'wakeLock' in navigator;
   elements.wakeLockBtn.disabled = !wakeLockSupported;
@@ -263,7 +324,8 @@ function renderCanvas() {
   const frame = getCurrentFrame();
   if (!frame) return;
 
-  const { canvas: buffer, width: imgW, height: imgH } = state.workingImage;
+  const buffer = state.filteredCanvas || state.workingImage.canvas;
+  const { width: imgW, height: imgH } = state.workingImage;
   const { scale, offsetX, offsetY } = state.cropTransform;
   const drawW = imgW * scale;
   const drawH = imgH * scale;
@@ -274,6 +336,8 @@ function renderCanvas() {
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
+
+  let activeGridFrame = frame;
 
   if (state.mode === 'crop') {
     // 구도 편집 모드: 여백 구분용 프레임 배경 + 전체 이미지 + 프레임 바깥 어두운 마스킹
@@ -289,21 +353,37 @@ function renderCanvas() {
     ctx.fill('evenodd');
     ctx.restore();
   } else {
-    // 구도 잠금(보기) 모드: 크롭 영역 내부만 깔끔하게 렌더링
+    // 구도 잠금(보기) 모드: 1x~5x 독립 줌/패닝 적용
+    const vs = state.viewTransform.scale;
+    const vx = state.viewTransform.offsetX;
+    const vy = state.viewTransform.offsetY;
+    const zoomedFrame = {
+      x: frame.x + (frame.width * (1 - vs)) / 2 + vx,
+      y: frame.y + (frame.height * (1 - vs)) / 2 + vy,
+      width: frame.width * vs,
+      height: frame.height * vs,
+    };
+    activeGridFrame = zoomedFrame;
+
+    const zDrawW = drawW * vs;
+    const zDrawH = drawH * vs;
+    const zCenterX = zoomedFrame.x + zoomedFrame.width / 2 + offsetX * vs;
+    const zCenterY = zoomedFrame.y + zoomedFrame.height / 2 + offsetY * vs;
+
     ctx.save();
     ctx.beginPath();
-    ctx.rect(frame.x, frame.y, frame.width, frame.height);
+    ctx.rect(zoomedFrame.x, zoomedFrame.y, zoomedFrame.width, zoomedFrame.height);
     ctx.clip();
     ctx.fillStyle = '#18181f';
-    ctx.fillRect(frame.x, frame.y, frame.width, frame.height);
-    ctx.drawImage(buffer, drawX, drawY, drawW, drawH);
+    ctx.fillRect(zoomedFrame.x, zoomedFrame.y, zoomedFrame.width, zoomedFrame.height);
+    ctx.drawImage(buffer, zCenterX - zDrawW / 2, zCenterY - zDrawH / 2, zDrawW, zDrawH);
     ctx.restore();
   }
 
   const { widthMm, heightMm } = resolvePaperSize(state.paper, state.workingImage);
   const metrics = computeGridMetrics(widthMm, heightMm, state.grid.nx);
 
-  drawSquareGrid(ctx, frame, {
+  drawSquareGrid(ctx, activeGridFrame, {
     nx: state.grid.nx,
     ny: metrics.ny,
     showDiagonals: state.grid.showDiagonals,
@@ -353,7 +433,11 @@ async function handleExport() {
     const { widthMm, heightMm } = resolvePaperSize(state.paper, state.workingImage);
     const metrics = computeGridMetrics(widthMm, heightMm, state.grid.nx);
     const blob = await renderExportBlob({
-      workingImage: state.workingImage,
+      workingImage: {
+        canvas: state.filteredCanvas || state.workingImage.canvas,
+        width: state.workingImage.width,
+        height: state.workingImage.height,
+      },
       cropTransform: state.cropTransform,
       viewportFrame: frame,
       gridOptions: {
@@ -385,6 +469,8 @@ async function handleFileSelect(event) {
   try {
     state.workingImage = await loadOptimizedImage(file);
     state.mode = 'crop';
+    state.viewTransform = { scale: 1, offsetX: 0, offsetY: 0 };
+    rebuildFilteredBuffer();
     syncCropBounds(true);
     updateUI();
     renderCanvas();
@@ -398,8 +484,10 @@ async function handleFileSelect(event) {
 
 function handleReset() {
   state.workingImage = null;
+  state.filteredCanvas = null;
   state.mode = 'crop';
   state.uiHidden = false;
+  state.viewTransform = { scale: 1, offsetX: 0, offsetY: 0 };
   clearError();
   syncWakeLock();
   updateUI();
@@ -445,6 +533,15 @@ function init() {
 
   elements.modeToggleBtn.addEventListener('click', () => {
     state.mode = state.mode === 'crop' ? 'view' : 'crop';
+    if (state.mode === 'crop') {
+      state.viewTransform = { scale: 1, offsetX: 0, offsetY: 0 };
+    }
+    updateUI();
+    renderCanvas();
+  });
+
+  elements.zoomResetBtn.addEventListener('click', () => {
+    state.viewTransform = { scale: 1, offsetX: 0, offsetY: 0 };
     updateUI();
     renderCanvas();
   });
@@ -509,6 +606,29 @@ function init() {
     renderCanvas();
   });
 
+  elements.grayscaleBtn.addEventListener('click', () => {
+    state.filter.mode = state.filter.mode === 'grayscale' ? 'none' : 'grayscale';
+    rebuildFilteredBuffer();
+    saveSettings();
+    updateUI();
+    renderCanvas();
+  });
+
+  elements.posterizeBtn.addEventListener('click', () => {
+    if (state.filter.mode !== 'posterize') {
+      state.filter.mode = 'posterize';
+      state.filter.levels = 3;
+    } else if (state.filter.levels < 5) {
+      state.filter.levels += 1;
+    } else {
+      state.filter.mode = 'none';
+    }
+    rebuildFilteredBuffer();
+    saveSettings();
+    updateUI();
+    renderCanvas();
+  });
+
   elements.wakeLockBtn.addEventListener('click', () => {
     state.wakeLockEnabled = !state.wakeLockEnabled;
     updateUI();
@@ -532,10 +652,24 @@ function init() {
   }
 
   attachGestureHandlers(elements.viewport, {
-    isEnabled: () => Boolean(state.workingImage) && state.mode === 'crop',
+    isEnabled: () => Boolean(state.workingImage),
     onPan: (dx, dy) => {
       const frame = getCurrentFrame();
       if (!frame || !state.workingImage) return;
+
+      if (state.mode === 'view') {
+        state.viewTransform = clampViewTransform(
+          {
+            ...state.viewTransform,
+            offsetX: state.viewTransform.offsetX + dx,
+            offsetY: state.viewTransform.offsetY + dy,
+          },
+          frame
+        );
+        renderCanvas();
+        return;
+      }
+
       const activeFitMode = state.paper.presetId === 'original' ? 'contain' : state.paper.fitMode;
       state.cropTransform = clampCropTransform(
         {
@@ -552,13 +686,35 @@ function init() {
     onZoom: (factor, clientX, clientY, panDx = 0, panDy = 0) => {
       const frame = getCurrentFrame();
       if (!frame || !state.workingImage) return;
-      const activeFitMode = state.paper.presetId === 'original' ? 'contain' : state.paper.fitMode;
 
       const rect = elements.viewport.getBoundingClientRect();
       const pointerX = clientX - rect.left;
       const pointerY = clientY - rect.top;
       const frameCenterX = frame.x + frame.width / 2;
       const frameCenterY = frame.y + frame.height / 2;
+
+      if (state.mode === 'view') {
+        const prevScale = state.viewTransform.scale;
+        const nextScale = Math.min(5, Math.max(1, prevScale * factor));
+        const actualFactor = nextScale / prevScale;
+
+        const relX = pointerX - (frameCenterX + state.viewTransform.offsetX);
+        const relY = pointerY - (frameCenterY + state.viewTransform.offsetY);
+
+        state.viewTransform = clampViewTransform(
+          {
+            scale: nextScale,
+            offsetX: state.viewTransform.offsetX - relX * (actualFactor - 1) + panDx,
+            offsetY: state.viewTransform.offsetY - relY * (actualFactor - 1) + panDy,
+          },
+          frame
+        );
+        updateUI();
+        renderCanvas();
+        return;
+      }
+
+      const activeFitMode = state.paper.presetId === 'original' ? 'contain' : state.paper.fitMode;
 
       const prevScale = state.cropTransform.scale;
       const clampedNext = clampCropTransform(

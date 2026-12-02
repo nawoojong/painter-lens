@@ -21,6 +21,7 @@
         <span id="resolutionBadge" class="status-badge" aria-live="polite">사진 없음</span>
       </div>
       <div class="header-actions">
+        <button id="zoomResetBtn" type="button" class="btn btn-ghost hidden" title="보기 배율 1x로 초기화">1x</button>
         <button id="modeToggleBtn" type="button" class="btn btn-mode hidden">구도 편집 중</button>
         <button id="hideUiBtn" type="button" class="btn btn-ghost hidden" title="툴바 숨기기">UI 숨김</button>
         <button id="resetBtn" type="button" class="btn btn-ghost" disabled>초기화</button>
@@ -85,6 +86,8 @@
           <button id="diagonalToggleBtn" type="button" class="chip-btn">대각선 ×</button>
           <button id="labelToggleBtn" type="button" class="chip-btn active">좌표 A1</button>
           <button id="contrastToggleBtn" type="button" class="chip-btn active">반전선</button>
+          <button id="grayscaleBtn" type="button" class="chip-btn">흑백</button>
+          <button id="posterizeBtn" type="button" class="chip-btn" title="명도 단계화 (3~5단계)">명도</button>
           <button id="wakeLockBtn" type="button" class="chip-btn" title="작업 중 화면 꺼짐 방지">화면 유지</button>
 
           <div class="spacer"></div>
